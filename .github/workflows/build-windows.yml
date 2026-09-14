@@ -1,0 +1,55 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt 5.15 MinGW
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "5.15.2"
+          host: windows
+          target: desktop
+          arch: win64_mingw81
+          archives: qtbase qtsvg
+          tools: tools_mingw,qt.tools.win64_mingw810
+          cache: true
+
+      - name: Build Release
+        shell: cmd
+        run: |
+          set PATH=%IQTA_TOOLS%\mingw810_64\bin;%PATH%
+          qmake CliX.pro -spec win32-g++ "CONFIG+=release"
+          mingw32-make -j2
+
+      - name: Find exe and deploy Qt
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter CliX.exe | Select-Object -First 1
+          if (-not $exe) { throw "CliX.exe not found" }
+          $out = "dist/CliX"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item $exe.FullName "$out/CliX.exe"
+          windeployqt --release "$out/CliX.exe"
+          Compress-Archive -Path "$out/*" -DestinationPath CliX-windows.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CliX-windows
+          path: CliX-windows.zip
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CliX-windows.zip
